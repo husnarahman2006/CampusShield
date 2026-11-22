@@ -142,12 +142,9 @@ case "${1:-help}" in
   live)
     # Watch blocks as they happen, for a live demo: open a website on the
     # client and its line appears here at once. Allowed websites print nothing.
-    #   tail -n 0 -f     : start at the end of the file and wait for new lines
-    #   --line-buffered  : pass each line on immediately instead of in batches
-    #   fromjson?        : skip a damaged line instead of stopping
-    title "Live blocks - open a website on the client now (Ctrl+C to stop)"
-    tail -n 0 -f "$EVE" | grep --line-buffered '"CampusShield BLOCK' | \
-      jq --unbuffered -R -r 'fromjson? | [.timestamp[11:19], .src_ip, .tls.sni, .alert.signature] | @tsv'
+    # A browser makes several connections for one website, so live_view.py
+    # shows ONE line per website and counts the connections on that line.
+    python3 "$REPO_DIR/tests/live_view.py"
     ;;
 
   *)
