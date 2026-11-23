@@ -2150,6 +2150,7 @@ napatech:
 default-rule-path: /var/lib/suricata/rules
 
 rule-files:
+  - /etc/suricata/rules/campusshield.rules
   - suricata.rules
 
 ##
