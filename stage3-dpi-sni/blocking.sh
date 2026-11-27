@@ -176,12 +176,18 @@ CONF
     echo "--- Queue rules (pkts = packets checked by Suricata) ---"
     iptables -L FORWARD -n -v | grep -E "pkts|NFQUEUE|udp dpt:443" || true
     echo "--- Last 5 blocked connections ---"
-    grep '"CampusShield BLOCK' "$EVE" 2>/dev/null | tail -5 | \
+    # tr -d '\000' removes zero bytes that an unclean shutdown can leave in
+    # eve.json; without it grep treats the file as binary and stops early,
+    # so the newest blocks would not be shown.
+    tr -d '\000' < "$EVE" 2>/dev/null | grep '"CampusShield BLOCK' | tail -5 | \
       python3 -c 'import sys, json
 for line in sys.stdin:
-    e = json.loads(line)
-    print(e["timestamp"][11:19], e.get("src_ip"), "->", e.get("tls", {}).get("sni", "?"),
-          "|", e["alert"]["signature"], "|", e["alert"].get("action"))' || true
+    try:
+        e = json.loads(line)
+    except ValueError:
+        continue                      # skip a damaged line
+    print(e["timestamp"][0:10], e["timestamp"][11:19], e.get("src_ip"), "->",
+          e.get("tls", {}).get("sni", "?"), "|", e["alert"]["signature"], "|", e["alert"].get("action"))' || true
     ;;
 
   *)
