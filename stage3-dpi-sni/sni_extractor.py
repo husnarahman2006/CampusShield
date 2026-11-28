@@ -11,6 +11,7 @@ WHY:  HTTPS content is encrypted, but in the TLS "Client Hello" the browser
       Indication), even with TLS 1.3. Suricata reads it and writes it to
       eve.json. This script turns those raw log lines into clean records
       that CampusShield can store (Step 3: PostgreSQL) and block on.
+      The domain categories are read from the PostgreSQL database.
 
 USAGE:
   sudo python3 sni_extractor.py                 # read the whole file once
@@ -26,34 +27,52 @@ import argparse   # reads command-line options like --follow and --csv
 import csv        # writes the results as a spreadsheet-friendly CSV file
 import json       # every line of eve.json is one JSON object
 import os         # checks whether files exist, moves to the end of a file
+import subprocess # runs psql inside the database container (domain list)
 import sys        # prints messages to the error stream and exits
 import time       # waits (sleeps) while waiting for new log lines
 
 # Default location where Suricata writes its JSON events on Ubuntu.
 DEFAULT_EVE = "/var/log/suricata/eve.json"
 
-# Domain -> category list.
-# Why parent domains: one service uses many subdomains (www.facebook.com,
-# m.facebook.com, static.xx.fbcdn.net). Matching the parent domain catches all.
-# Why CDN domains too (fbcdn.net, googlevideo.com): the page itself may load
-# from facebook.com, but images and videos come from these CDN domains.
-# In Step 3 this list moves into the PostgreSQL database so the admin
-# can edit it from the dashboard instead of changing code.
-CATEGORIES = {
-    "facebook.com": "social-media",
-    "fbcdn.net": "social-media",
-    "instagram.com": "social-media",
-    "cdninstagram.com": "social-media",
-    "tiktok.com": "social-media",
-    "tiktokcdn.com": "social-media",
-    "x.com": "social-media",
-    "twitter.com": "social-media",
-    "snapchat.com": "social-media",
-    "youtube.com": "video-streaming",
-    "googlevideo.com": "video-streaming",
-    "ytimg.com": "video-streaming",
-    "netflix.com": "video-streaming",
-}
+# Database container that holds the domain -> category list (Stage 2).
+DB_CONTAINER = "campusshield-db"   # container name from docker-compose.yml
+DB_USER = "campusshield"
+DB_NAME = "campusshield"
+
+
+def load_categories():
+    """Read the domain -> category list from the PostgreSQL database.
+
+    Why from the database: the blocking rules are generated from the same
+    table (generate_block_rules.py), so this display always shows the same
+    categories that are blocked, and a domain added by the admin appears here
+    too without changing this code.
+    Parent domains are stored (facebook.com, fbcdn.net); categorize() below
+    matches every subdomain of them (www.facebook.com, static.xx.fbcdn.net).
+    """
+    cmd = ["docker", "exec", DB_CONTAINER,
+           "psql", "-U", DB_USER, "-d", DB_NAME,
+           "-At",          # -A unaligned, -t no headers: plain "domain|category" lines
+           "-F", "|",      # field separator
+           "-c", "SELECT domain, category FROM domain_categories;"]
+    try:
+        out = subprocess.run(cmd, capture_output=True, text=True, check=True).stdout
+    except (FileNotFoundError, subprocess.CalledProcessError):
+        # Without the database the extractor still shows every SNI, only
+        # without categories, instead of stopping.
+        print("[!] database not reachable: every site will show as uncategorized",
+              file=sys.stderr)
+        return {}
+    categories = {}
+    for line in out.splitlines():
+        if "|" in line:
+            domain, category = line.split("|", 1)
+            categories[domain.strip().lower()] = category.strip()
+    return categories
+
+
+# Filled in main() from the database before any log line is read.
+CATEGORIES = {}
 
 # Column order for the CSV file (also the fields of each record).
 # flow_id is Suricata's unique id for one connection; it lets us link this
@@ -153,6 +172,10 @@ def main():
 
     if not os.path.exists(args.eve):
         sys.exit(f"eve.json not found: {args.eve}")
+
+    # --- Domain list from the database (the same list the blocking rules use) ---
+    CATEGORIES.update(load_categories())
+    print(f"[+] {len(CATEGORIES)} domains loaded from the database", file=sys.stderr)
 
     # --- Optional CSV output ---
     writer, csv_file = None, None
