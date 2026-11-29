@@ -27,7 +27,9 @@
 # =============================================================================
 
 ROUNDS=10                                 # how many times each site is opened
-OUT_DIR="$HOME"                           # results go to ~/latency_on.csv etc.
+# Results (latency_on.csv, latency_off.csv) are saved next to this script,
+# so all project files stay in one folder and "compare" finds them there.
+OUT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 # Only ALLOWED websites: blocked ones never finish, so they cannot be timed.
 SITES=( www.bahria.edu.pk www.google.com en.wikipedia.org github.com www.python.org )
